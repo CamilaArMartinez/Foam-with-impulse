@@ -1,0 +1,274 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <title>Foam Thickness Calculator – Acceleration / Impulse</title>
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+
+  <style>
+    :root {
+      --bg: #050814;
+      --card: #101522;
+      --accent: #4fc3f7;
+      --accent-soft: rgba(79,195,247,0.16);
+      --text: #f5f5f5;
+      --muted: #9ea6ba;
+      --border: #272c3c;
+      --radius: 10px;
+      --font: system-ui, -apple-system, BlinkMacSystemFont, sans-serif;
+      --highlight-bg: #fff7b3;
+      --highlight-text: #202000;
+    }
+    * { box-sizing: border-box; }
+    body {
+      margin: 16px;
+      font-family: var(--font);
+      background: radial-gradient(circle at top, #141b30 0, #050814 55%, #020307 100%);
+      color: var(--text);
+    }
+    h1 {
+      margin: 0 0 4px;
+      font-size: 24px;
+      font-weight: 600;
+      color: var(--accent);
+    }
+    .subtitle {
+      font-size: 12px;
+      color: var(--muted);
+      margin-bottom: 10px;
+      max-width: 900px;
+      line-height: 1.4;
+    }
+    .card {
+      background: var(--card);
+      border-radius: var(--radius);
+      border: 1px solid var(--border);
+      padding: 10px;
+      box-shadow: 0 10px 24px rgba(0,0,0,0.55);
+    }
+    button {
+      border: 1px solid var(--accent);
+      background: var(--accent-soft);
+      color: var(--accent);
+      padding: 4px 10px;
+      border-radius: 999px;
+      cursor: pointer;
+      font-size: 11px;
+    }
+    button:hover {
+      background: var(--accent);
+      color: #020308;
+    }
+    .table-wrap {
+      border-radius: 8px;
+      overflow: auto;
+      max-height: 75vh;
+      margin-top: 6px;
+    }
+    table {
+      width: 100%;
+      border-collapse: collapse;
+      font-size: 10px;
+      min-width: 1100px;
+    }
+    thead {
+      position: sticky;
+      top: 0;
+      background: #101522;
+    }
+    td, th {
+      padding: 3px 5px;
+      border-bottom: 1px solid rgba(255,255,255,0.04);
+      white-space: nowrap;
+      text-align: right;
+    }
+    td:first-child, th:first-child {
+      position: sticky;
+      left: 0;
+      background: #151927;
+      text-align: left;
+    }
+    .output.highlight {
+      background: var(--highlight-bg);
+      color: var(--highlight-text);
+      font-weight: 700;
+    }
+  </style>
+</head>
+<body>
+
+<h1>Foam Thickness Calculator – Acceleration / Impulse</h1>
+<div class="subtitle">
+  Enter the impact in terms of velocity, acceleration+distance, or impulse.
+  The calculator determines the foam thickness needed so the eggs do not exceed the allowed force.
+</div>
+
+<div class="card">
+  <button id="add-row-btn">＋ Add Row</button>
+  <button id="example-btn">★ Load Example</button>
+  <button id="compute-btn">⟳ Compute All</button>
+  <button id="clear-btn">✕ Clear</button>
+
+  <div class="table-wrap">
+    <table id="foam-table">
+      <thead>
+        <tr>
+          <th>Case</th>
+          <th>m (kg)</th>
+          <th>A (m²)</th>
+          <th>E (MPa)</th>
+          <th>Fmax (N)</th>
+          <th>v (m/s)</th>
+          <th>a (m/s²)</th>
+          <th>s (m)</th>
+          <th>J (N·s)</th>
+
+          <th>U (J)</th>
+          <th>σ (Pa)</th>
+          <th>ε</th>
+          <th>W (J/m³)</th>
+          <th>Mode</th>
+
+          <th class="highlight">t (m)</th>
+          <th class="highlight">t (cm)</th> <!-- 🔥 NEW COLUMN -->
+        </tr>
+      </thead>
+      <tbody id="table-body"></tbody>
+    </table>
+  </div>
+
+  <div id="status-msg" style="font-size:10px;color:#9ea6ba;margin-top:4px;"></div>
+</div>
+
+<script>
+const G = 9.81;
+
+function solveFoam(p) {
+  const { m, A, E_MPa, Fmax, v, a, s, J } = p;
+  if (!m || !A || !E_MPa || !Fmax) throw new Error("Missing m, A, E, or Fmax.");
+
+  const E = E_MPa * 1e6;
+
+  let mode = "", U = 0;
+
+  if (v) {
+    U = 0.5 * m * v * v; mode = "v";
+  } else if (a && s) {
+    const v2 = Math.sqrt(2 * a * s);
+    U = 0.5 * m * v2 * v2;
+    mode = "a,s";
+  } else if (J) {
+    const vJ = J / m;
+    U = 0.5 * m * vJ * vJ;
+    mode = "J";
+  } else {
+    throw new Error("Need v, or a+s, or J");
+  }
+
+  const sigma = Fmax / A;
+  const eps = sigma / E;
+  const W = sigma * sigma / (2 * E);
+
+  const t = U / (W * A);
+  const t_cm = t * 100; // 🔥 convert to cm
+
+  return { U, sigma, eps, W, mode, t, t_cm };
+}
+
+function addRow(vals={}) {
+  const tr = document.createElement("tr");
+  const keys = ["name","m","A","E_MPa","Fmax","v","a","s","J"];
+  keys.forEach(k=>{
+    const td=document.createElement("td");
+    const inp=document.createElement("input");
+    inp.dataset.key=k;
+    inp.style.width="65px";
+    inp.value = vals[k]??"";
+    td.appendChild(inp);
+    tr.appendChild(td);
+  });
+
+  ["U","sigma","eps","W","mode","t","t_cm"].forEach(k=>{
+    const td=document.createElement("td");
+    td.dataset.out=k;
+    if (k==="t" || k==="t_cm") td.classList.add("output","highlight");
+    else td.classList.add("output");
+    tr.appendChild(td);
+  });
+
+  document.getElementById("table-body").appendChild(tr);
+}
+
+function parseRow(tr){
+  const g=k=>{
+    let v=tr.querySelector(`[data-key="${k}"]`).value.trim();
+    if(v==="") return null;
+    return Number(v);
+  };
+  return {
+    name: g("name"),
+    m: g("m"),
+    A: g("A"),
+    E_MPa: g("E_MPa"),
+    Fmax: g("Fmax"),
+    v: g("v"),
+    a: g("a"),
+    s: g("s"),
+    J: g("J")
+  };
+}
+
+function writeRow(tr, r){
+  const w=(k,val,d=4)=>{
+    const td = tr.querySelector(`[data-out="${k}"]`);
+    if(!td) return;
+    td.textContent = isFinite(val) ? val.toFixed(d) : "";
+  };
+  w("U",r.U,3);
+  w("sigma",r.sigma,1);
+  w("eps",r.eps,5);
+  w("W",r.W,1);
+  tr.querySelector(`[data-out="mode"]`).textContent = r.mode;
+  w("t",r.t,4);
+  w("t_cm",r.t_cm,2); // 🔥 cm output
+}
+
+function computeAll(){
+  let ok=0, err=0;
+  document.querySelectorAll("#table-body tr").forEach(tr=>{
+    const p=parseRow(tr);
+    try{
+      const r=solveFoam(p);
+      writeRow(tr,r);
+      ok++;
+    }catch(e){
+      tr.style.background="#301010";
+      err++;
+    }
+  });
+  document.getElementById("status-msg").textContent = `${ok} OK, ${err} errors`;
+}
+
+document.getElementById("add-row-btn").onclick=()=>addRow();
+document.getElementById("compute-btn").onclick=computeAll;
+document.getElementById("clear-btn").onclick=()=>{
+  document.getElementById("table-body").innerHTML="";
+};
+document.getElementById("example-btn").onclick=()=>{
+  document.getElementById("table-body").innerHTML="";
+  addRow({
+    name:"Example",
+    m:0.06,
+    A:0.001,
+    E_MPa:0.18,
+    Fmax:35,
+    v:6
+  });
+};
+
+// start with one blank
+addRow();
+</script>
+
+</body>
+</html>
